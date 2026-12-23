@@ -20,7 +20,7 @@ PR opened or updated
   |     Buildkite schedules six lanes across Spark 4 and Slinky Slurm
   |     encoder, VAE, transformer, kernel, unit, DreamVerse
   |
-  |-- /merge or ready label
+  |-- /merge (any PR), or ready label / push on same-repo PRs
         |
         `-- Tier 3: Change-aware merge gate
               trusted base-branch planner classifies the complete PR diff
@@ -81,7 +81,13 @@ scheduled builds continue to work with webhook processing disabled.
 | Workflow | `.github/workflows/ci-precommit.yml` |
 | Local command | `pre-commit run --all-files` |
 
-The workflow runs `.pre-commit-config.yaml` with `--hook-stage manual`.
+The workflow runs `.pre-commit-config.yaml` with `--hook-stage manual`. It uses
+the `pull_request` event, not `pull_request_target`, so fork PR runs receive a
+read-only `GITHUB_TOKEN` and no repository secrets. For PR events it checks out
+the PR merge commit while pinning `.pre-commit-config.yaml` and
+`.github/scripts/` from the base SHA, then runs the hooks and the gate self-test
+from those trusted copies. GitHub's fork PR approval policy may hold the first
+run from a new external contributor until a maintainer approves it.
 
 | Hook | Checks |
 |---|---|
@@ -188,10 +194,18 @@ with routing changes and verify the resolved agent queries on a canary build.
 
 | Attribute | Value |
 |---|---|
-| Triggered by | `/merge`, adding `ready`, or a new push to a PR that already has `ready` |
+| Triggered by | `/merge` for any PR, plus adding `ready` or a new push to a same-repository PR that already has `ready` |
 | Compute | Spark 4 or Slinky Slurm, selected per lane (`ci-runner` queue) |
 | Definition | `.buildkite/pipeline.yml` |
 | Entrypoint | `/opt/fastvideo-ci-runner/run-ci` (`run-unit` is a compatibility wrapper) |
+
+`ci-trigger-full-suite.yml` listens to `pull_request` (`labeled`,
+`synchronize`) and `workflow_call`. Fork PRs do not receive repository secrets
+on `pull_request`, so the automatic `ready` and new-push triggers run only for
+same-repository PRs. Fork PRs enter the merge gate through `/merge`, the
+write-gated `issue_comment` path that adds `ready` and calls the workflow
+directly with `BUILDKITE_API_TOKEN`. After a new push to a ready fork PR,
+comment `/merge` again. The workflow does not use `pull_request_target`.
 
 Fastcheck is the universal six-lane baseline. The merge gate does not repeat
 those jobs: it classifies every changed path and adds only the relevant lanes
@@ -202,8 +216,8 @@ typically add focused golden-gate and SSIM files and a training-only change
 adds only its owning training lane.
 
 `.github/scripts/plan_merge_ci.py` is the canonical path policy. It runs from
-the immutable base SHA under `pull_request_target`; PR code is never executed
-on the GitHub runner. The changed-file list includes both sides of renames. An
+the immutable base SHA checked out by `ci-trigger-full-suite.yml`; PR code is
+never executed on the GitHub runner. The changed-file list includes both sides of renames. An
 API failure, truncated response, empty list, unknown build input, or unknown
 source path fails closed to all thirteen integration lanes.
 
@@ -375,10 +389,10 @@ The Buildkite agent and Slurm have deliberately separate responsibilities:
 ```text
 /merge PR comment
   -> GitHub verifies write permission, adds the `ready` label, and directly
-     calls the trusted base-branch merge-gate workflow
-  -> base-branch `ci-trigger-full-suite` workflow fetches the PR file list,
-     computes MERGE_TEST_PLAN plus focused golden/SSIM basenames, and gates on
-     cheap checks
+     calls the merge-gate workflow from the base branch
+  -> `ci-trigger-full-suite` checks out the immutable base SHA, fetches the PR
+     file list, computes MERGE_TEST_PLAN plus focused golden/SSIM basenames,
+     and gates on cheap checks
   -> sends the PR SHA to pipeline `ci` with TEST_SCOPE=merge and FULL_SUITE=true
   -> trusted `pipeline-upload` job on queue `ci-runner`
        fetch exact-SHA .buildkite/pipeline.yml
@@ -421,7 +435,7 @@ Repository write permission is required.
 
 | Command | Effect |
 |---|---|
-| `/merge` | Adds `ready` and triggers the path-aware merge gate for the PR head. |
+| `/merge` | Adds `ready` and triggers the path-aware merge gate for the PR head. Works for fork PRs; repeat after new pushes. |
 | `/test full` | Runs the whole Full Suite with `TEST_SCOPE=full`. |
 | `/test fastcheck` | Runs the whole Fastcheck suite with `TEST_SCOPE=fastcheck`. |
 | `/test pre-commit` | Re-runs the pre-commit workflow on the PR merge ref. |
@@ -520,7 +534,7 @@ Process labels:
 
 | Label | Who sets it | Meaning |
 |---|---|---|
-| `ready` | `/merge` or maintainer action | Triggers/keeps the change-aware merge gate active and enables auto-merge. |
+| `ready` | `/merge` or maintainer action | Enables auto-merge and marks the PR ready. `/merge` triggers the merge gate for any PR; a manual label or new push triggers it automatically only for same-repository PRs. |
 | `needs-rebase` | Mergify | PR has merge conflicts. |
 | `do-not-merge` | Maintainer | Blocks merge regardless of CI status. |
 
@@ -634,7 +648,7 @@ through checks, commit statuses, or labels instead of PR/issue comments.
 | `.github/mergify.yml` | Merge protection, PR title validation, PR labels, conflict labels, auto-merge |
 | `.github/workflows/ci-precommit.yml` | Tier 1 pre-commit |
 | `.github/workflows/ci-slash-commands.yml` | `/merge` and `/test` handling |
-| `.github/workflows/ci-trigger-full-suite.yml` | Change-aware merge-gate trigger for `ready` PRs and new pushes |
+| `.github/workflows/ci-trigger-full-suite.yml` | Change-aware merge-gate trigger for `/merge`, same-repository `ready` PRs, and new pushes |
 | `.github/workflows/ci-scheduled-full-suite.yml` | Weekly Full Suite trigger on `main` |
 | `.github/workflows/ci-scheduled-performance.yml` | Weekly performance trigger with an immutable source SHA |
 | `.github/scripts/plan_merge_ci.py` | Trusted changed-path to integration-lane planner |

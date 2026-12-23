@@ -1,7 +1,7 @@
 name: Trigger Merge Gate
 
 on:
-  pull_request_target:
+  pull_request:
     types: [labeled, synchronize]
   workflow_call:
     inputs:
@@ -20,9 +20,15 @@ permissions:
 
 jobs:
   trigger:
+    # Fork PRs cannot receive BUILDKITE_API_TOKEN from a pull_request event, so
+    # only same-repository pull_request events trigger the gate automatically.
+    # Fork PRs enter through the write-gated /merge comment path
+    # (workflow_call), which supplies the PR number and the token.
     if: >-
       inputs.pr_number > 0
-      || (github.event.pull_request.base.ref == github.event.repository.default_branch
+      || (github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.base.ref == github.event.repository.default_branch
           && ((github.event.action == 'labeled' && github.event.label.name == 'ready')
               || github.event.action == 'synchronize'))
     runs-on: ubuntu-latest
@@ -162,8 +168,8 @@ jobs:
             exit 1
           fi
 
-      # Check out the immutable BASE SHA: neither pull_request_target nor the
-      # privileged slash-command call may run code from the untrusted PR head.
+      # Check out the immutable BASE SHA: neither the pull_request trigger nor
+      # the privileged slash-command call may run code from the untrusted PR head.
       - name: Checkout trusted merge planner
         if: steps.check.outputs.has_ready == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

@@ -52,9 +52,9 @@ FastVideo has three routine validation tiers plus an explicit full diagnostic:
 
 | Tier | Runs when | What it does |
 |---|---|---|
-| Pre-commit | Pull requests and `/test pre-commit` | Formatting, linting, typing, spelling, Markdown, workflow syntax, filename checks |
+| Pre-commit | Pull requests (fork runs may need maintainer approval) and `/test pre-commit` | Formatting, linting, typing, spelling, Markdown, workflow syntax, filename checks |
 | Fastcheck | PR Buildkite builds | Six component, kernel, unit, and app lanes on Slinky Slurm |
-| Merge gate | `/merge`, `ready`, or new pushes to ready PRs | Only path-relevant integration lanes on Slinky Slurm; Fastcheck remains the baseline |
+| Merge gate | `/merge` for any PR; `ready` or new pushes to ready same-repository PRs | Only path-relevant integration lanes on Slinky Slurm; Fastcheck remains the baseline |
 | Full Suite | `/test full` | Explicit all-nineteen-lane diagnostic run on Slinky Slurm |
 
 See [CI/CD Architecture](ci_architecture.md#ci-tiers) for exact jobs, path
@@ -63,7 +63,9 @@ filters, and workflow files.
 ## Merge Flow
 
 1. Open a PR with a valid `[type]` title.
-2. Push your changes. Pre-commit and Fastcheck run for the PR.
+2. Push your changes. Pre-commit and Fastcheck run for the PR. A maintainer may
+   need to approve the pre-commit workflow run the first time an external
+   contributor opens a fork PR.
 3. Fix pre-commit failures locally with `pre-commit run --all-files`.
 4. Wait for at least one approving review.
 5. When the PR is approved and ready, comment `/merge`.
@@ -73,6 +75,11 @@ filters, and workflow files.
 7. If all required checks pass, Mergify squash-merges the PR to `main`.
 8. If the merge gate fails, fix the regression, push again, and re-run
    `/merge`. Use a targeted `/test` command for diagnosis.
+
+`/merge` is the merge-gate trigger for fork PRs, because fork `pull_request`
+runs cannot read `BUILDKITE_API_TOKEN`. For same-repository PRs, adding the
+`ready` label or pushing to a ready PR also triggers the gate automatically;
+for fork PRs, comment `/merge` again after each push.
 
 Only contributors with repository write permission can use slash commands. If
 you are an external contributor, ask a maintainer to run `/merge` or add
@@ -118,6 +125,13 @@ Commit any fixes made by the hooks, then push again.
 Update the PR title so it starts with an accepted bracketed tag, for example
 `[bugfix] Fix tensor-parallel shape guard`. Mergify re-evaluates after the
 title changes.
+
+### Merge Gate Did Not Start
+
+If you added `ready` or pushed to a ready fork PR and no merge-gate run
+started, comment `/merge`. Automatic `ready` and new-push triggers only run for
+same-repository PRs. A first-time fork PR's pre-commit run may also be waiting
+for maintainer approval.
 
 ### The PR Has `needs-rebase`
 
