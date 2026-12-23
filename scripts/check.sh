@@ -55,6 +55,7 @@ if [ ! -d "$ROOT/fastvideo" ]; then
 fi
 
 CHANGED=()
+CHANGED_ALL=()
 if [ "$MODE" = changed ]; then
   if [ -z "$BASE" ]; then
     for cand in origin/main main; do
@@ -76,6 +77,12 @@ if [ "$MODE" = changed ]; then
     [ -n "$line" ] && CHANGED+=("$line")
   done < <({
     git diff --name-only --diff-filter=ACMR "$MERGE_BASE" --
+    git ls-files --others --exclude-standard
+  } | sort -u)
+  while IFS= read -r line; do
+    [ -n "$line" ] && CHANGED_ALL+=("$line")
+  done < <({
+    git diff --name-only --diff-filter=ACMRD "$MERGE_BASE" --
     git ls-files --others --exclude-standard
   } | sort -u)
 fi
@@ -109,6 +116,8 @@ select_for_path() {
       add_target pipelines; add_target stages; add_target api ;;
     fastvideo/models/loader/*)
       add_target loader; add_target api ;;
+    fastvideo/models/schedulers/*)
+      add_target schedulers; add_target stages; add_target pipelines; add_target api ;;
     fastvideo/models/*)
       add_target stages; add_target pipelines; add_target api ;;
     fastvideo/train/*)
@@ -214,10 +223,10 @@ if [ "$MODE" = full ]; then
     TARGETS="$TARGETS mlx"
   fi
 else
-  if [ "${#CHANGED[@]}" -eq 0 ]; then
+  if [ "${#CHANGED_ALL[@]}" -eq 0 ]; then
     echo "No changed files against $BASE."
   else
-    for p in "${CHANGED[@]}"; do
+    for p in "${CHANGED_ALL[@]}"; do
       select_for_path "$p"
     done
   fi
@@ -226,8 +235,8 @@ fi
 if [ "$LIST_ONLY" = 1 ]; then
   echo "mode=$MODE base=${BASE:-none}"
   echo "targets=${TARGETS:-none}"
-  if [ "${#CHANGED[@]}" -gt 0 ]; then
-    printf 'changed=%s\n' "${CHANGED[@]}"
+  if [ "${#CHANGED_ALL[@]}" -gt 0 ]; then
+    printf 'changed=%s\n' "${CHANGED_ALL[@]}"
   fi
   exit 0
 fi
@@ -285,7 +294,11 @@ PRECOMMIT="$(find_precommit)"
 
 # 1. pre-commit on changed files (or all files in full mode).
 if [ "$MODE" = changed ] && [ "${#CHANGED[@]}" -eq 0 ]; then
-  record "pre-commit" SKIP "no changed files"
+  if [ "${#CHANGED_ALL[@]}" -gt 0 ]; then
+    record "pre-commit" SKIP "no existing changed files (deletions only)"
+  else
+    record "pre-commit" SKIP "no changed files"
+  fi
 elif [ -z "$PRECOMMIT" ] || [ ! -x "$PRECOMMIT" ]; then
   echo "pre-commit: not found." >&2
   echo "  Install it with: uv pip install pre-commit==4.0.1" >&2
