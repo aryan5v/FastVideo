@@ -155,10 +155,26 @@ select_for_path() {
       add_target worker ;;
     fastvideo/tests/distributed/*)
       add_target distributed ;;
-    fastvideo/tests/training/*)
-      add_target training ;;
+    fastvideo/tests/inference/lora/*)
+      add_target note_lora_inference ;;
+    fastvideo/tests/inference/vmoba/*)
+      add_target note_vmoba ;;
+    fastvideo/tests/inference/bsa/*)
+      add_target note_bsa ;;
     fastvideo/tests/inference/*)
       add_target inference ;;
+    fastvideo/tests/training/VSA/*)
+      add_target note_vsa ;;
+    fastvideo/tests/training/Vanilla/*)
+      add_target note_training ;;
+    fastvideo/tests/training/lora/*)
+      add_target note_lora_training ;;
+    fastvideo/tests/training/distill/*)
+      add_target note_distillation ;;
+    fastvideo/tests/training/self-forcing/*)
+      add_target note_self_forcing ;;
+    fastvideo/tests/training/*)
+      add_target training ;;
     fastvideo/tests/attention/*)
       add_target attention ;;
     fastvideo/tests/layers/*)
@@ -375,6 +391,14 @@ for t in $TARGETS; do
     note_components) add_note "changed component tests: not run on CPU; use /test encoder, /test vae, or /test transformer" ;;
     note_perf) add_note "changed performance/nightly tests: not run on CPU; use /test performance or /test full" ;;
     note_kernel) add_note "changed kernel files: not run on CPU; use /test kernel" ;;
+    note_lora_inference) add_note "changed LoRA inference tests: not run on CPU; use /test lora-inference" ;;
+    note_vmoba) add_note "changed V-MoBA inference tests: not run on CPU; use /test vmoba" ;;
+    note_bsa) add_note "changed BSA inference tests: not run on CPU; use /test kernel or /test full" ;;
+    note_vsa) add_note "changed VSA training tests: not run on CPU; use /test vsa" ;;
+    note_training) add_note "changed vanilla training tests: not run on CPU; use /test training" ;;
+    note_lora_training) add_note "changed LoRA training tests: not run on CPU; use /test lora-training" ;;
+    note_distillation) add_note "changed distillation tests: not run on CPU; use /test distillation" ;;
+    note_self_forcing) add_note "changed self-forcing tests: not run on CPU; use /test self-forcing" ;;
     shell) ;;
     *)
       add_paths_for_target "$t"
@@ -384,7 +408,12 @@ for t in $TARGETS; do
 done
 
 if [ "${#TARGET_PATHS[@]}" -eq 0 ]; then
-  record "pytest" SKIP "no CPU tests mapped to changed files"
+  if [ -n "$NOTES" ]; then
+    echo "WARNING: no CPU tests ran for this change; it needs a GPU /test lane." >&2
+    record "pytest" SKIP "GPU-only change; no CPU tests (see NOTE)"
+  else
+    record "pytest" SKIP "no CPU tests mapped to changed files"
+  fi
 else
   if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
     echo "pytest: no Python interpreter found." >&2
