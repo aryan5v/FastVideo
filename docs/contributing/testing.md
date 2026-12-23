@@ -31,6 +31,62 @@ failure before starting heavier dependent checks:
 4. Run full-quality renders or broad suites when required by the change, an
    explicit request, or CI policy, rather than on every edit.
 
+### No-GPU Check And Verify Skill
+
+`scripts/check.sh` is the one-command check for a change without a GPU. By
+default it runs pre-commit on files changed against `origin/main` (or `main`)
+and the CPU tests mapped to those files. `--full` runs pre-commit on the whole
+tree and every CPU-safe test target; `--list` prints the selected targets.
+
+```bash
+scripts/check.sh                 # changed files: pre-commit + mapped CPU tests
+scripts/check.sh --full          # whole tree + all CPU-safe targets
+scripts/check.sh --base <ref>    # compare against another ref
+```
+
+It runs every check even if an earlier one fails, ends with a short summary,
+and exits non-zero on failure. It needs a Python environment with `torch`,
+`pytest`, and the package dependencies, plus `pre-commit`:
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+# On Apple Silicon, for the MLX tests:
+uv pip install --python .venv/bin/python "mlx>=0.31.2,<0.33"
+```
+
+On Linux without a GPU, install the CPU torch wheel first
+(`--index-url https://download.pytorch.org/whl/cpu`), then `.[dev]`. The script
+uses `.venv/bin/python` and `.venv/bin/pre-commit` when present; otherwise set
+`FASTVIDEO_CHECK_PYTHON` and `FASTVIDEO_CHECK_PRECOMMIT`. Missing dependencies
+produce a setup message and a non-zero exit.
+
+The script never runs GPU tests, SSIM, golden gates, kernel tests, component
+parity, or GPU training/inference lanes. Its summary lists those gaps and the
+`/test` command that covers each one: `/test unit` for the CPU unit lane in the
+CI container, `/test kernel` for kernels, `/test ssim` for SSIM,
+`/test golden-gate` for component goldens, `/test encoder`, `/test vae`, and
+`/test transformer` for component parity, `/test training`,
+`/test lora-training`, `/test distillation`, `/test self-forcing`, `/test vsa`,
+and `/test train-framework` for training, `/test api` for serving,
+`/test lora-inference` and `/test vmoba` for inference, and `/test performance`
+for benchmarks. A passing `scripts/check.sh` is not full validation.
+
+`.agents/skills/verify/SKILL.md` explains what evidence proves each kind of
+change (docs, config, pipeline, attention, training, kernel, serving, MLX) and
+what still needs a GPU run. Run `.agents/scripts/sync-skills.sh` once to expose
+it to Claude Code under `.claude/skills/`.
+
+If the checkout directory is named `fastvideo` or `FastVideo` on macOS, running
+pytest directly can import the repository-root ComfyUI `__init__.py` instead of
+the package. `scripts/check.sh` avoids this by running pytest from a temporary
+directory with a `fastvideo` symlink.
+
+A Stop hook that runs `scripts/check.sh` is not checked in: on code changes it
+can take one to two minutes, and on a fresh clone without a Python environment
+it fails with a setup error, which would block every stop. The verify skill
+shows how to opt in locally in `.claude/settings.local.json`.
+
 A golden must cover the component being changed. Wan has four small gates:
 
 | Gate | Boundary |
