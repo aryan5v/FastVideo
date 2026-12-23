@@ -6,7 +6,7 @@
 [![PyPI](https://img.shields.io/pypi/v/fastvideo)](https://pypi.org/project/fastvideo/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-haoailab.com-356CFF)](https://haoailab.com/FastVideo/)
-[![Slack](https://img.shields.io/badge/Slack-join-4A154B?logo=slack)](https://join.slack.com/t/fastvideo/shared_invite/zt-3f4lao1uq-u~Ipx6Lt4J27AlD2y~IdLQ)
+[![Slack](https://img.shields.io/badge/Slack-join-4A154B?logo=slack)](https://join.slack.com/t/fastvideo/shared_invite/zt-4heayzk81-lOkgpvJRoceuZjNP7pXxJA)
 
 [Documentation](https://haoailab.com/FastVideo/) ·
 [Quick start](https://haoailab.com/FastVideo/getting_started/quick_start/) ·
@@ -64,7 +64,7 @@ if __name__ == "__main__":
 
 The first run downloads the model. The MP4 is written under `videos/`. For image-to-video, memory options, and troubleshooting, see the [inference quick start](https://haoailab.com/FastVideo/inference/inference_quick_start/).
 
-**Newer models need a source install.** The PyPI release (0.2.1, August 2026) predates FastH3 V2, FastH3 Omni, FastH3 Trim, PAN 2, and Kandinsky 6:
+**Newer models need a source install.** The PyPI release (0.2.1, August 2026) predates FastH3 V2, FastH3 Omni, FastH3 Trim, PAN 2, Kandinsky 6, and Pika H3 Flex:
 
 ```bash
 git clone https://github.com/hao-ai-lab/FastVideo.git && cd FastVideo
@@ -91,6 +91,7 @@ Distilled and quantized checkpoints from the FastVideo team.
 | **FastH3 8-Step V2** | MiniMax-H3 distilled to 8 steps: text or image to video with audio | [weights](https://huggingface.co/FastVideo/FastVideo-FastH3-8-Step-V2) · [cookbook](https://haoailab.com/FastVideo/cookbook/minimax-h3/) · [collection](https://huggingface.co/collections/FastVideo/fasth3-v2) |
 | **FastH3 Trim** (experimental) | A smaller, pruned FastH3 | [weights](https://huggingface.co/FastVideo/FastVideo-FastH3-Trim-8-Step-NVFP4) · [blog](https://haoailab.com/blogs/fasth3-rtx/) |
 | **FastH3 Omni** | Reference-conditioned video with audio | [weights](https://huggingface.co/FastVideo/FastVideo-FastH3-Omni-8-Step-V1) · [guide](https://haoailab.com/FastVideo/inference/fasth3_omniref/) |
+| **Pika H3 Flex** (quantized) | Pika's post-trained MiniMax-H3 with audio, in NVFP4 | [weights](https://huggingface.co/FastVideo/Pika-H3-Flex-NVFP4-QAD) · [guide](https://haoailab.com/FastVideo/inference/pika_h3_flex/) · [blog](https://haoailab.com/blogs/pika-h3-flex/) |
 | **FastWan-QAD 1.3B** | Quantized text-to-video for RTX GPUs | [RTX 5090 (NVFP4)](https://huggingface.co/FastVideo/FastWan-QAD-1.3B) · [RTX 4090 (FP8)](https://huggingface.co/FastVideo/FastWan-QAD-FP8-1.3B) · [blog](https://haoailab.com/blogs/fastwan-qad/) |
 | **FastWan** | Wan distilled to 3 steps (1.3B, 5B, 14B) | [collection](https://huggingface.co/collections/FastVideo/fastwan) · [cookbook](https://haoailab.com/FastVideo/cookbook/wan/) |
 | **FastMetal** | Quantized Wan for Apple Silicon (1.3B, 5B, 14B) | [collection](https://huggingface.co/collections/FastVideo/fastmetal) · [MLX guide](https://haoailab.com/FastVideo/getting_started/installation/mlx/) |
@@ -110,11 +111,11 @@ Memory needs differ by model and precision. Check the model's [cookbook](https:/
 
 | Hardware | FastH3 V2 | FastH3 Trim |
 | --- | --- | --- |
-| RTX PRO 6000 (96 GB) | 13.5 s | 12.0 s |
-| RTX 5090 (32 GB) | 14.8 s | 13.4 s |
-| RTX 4090 (24 GB) | 54.6 s | 43.9 s |
-| DGX Spark (128 GB unified) | 141.4 s | 125.8 s |
-| Mac M4 Max (36 GB unified) | not reported | 925.2 s |
+| RTX PRO 6000 (96 GB, NVFP4) | 13.5 s | 12.0 s |
+| RTX 5090 (32 GB, NVFP4) | 14.8 s | 13.4 s |
+| RTX 4090 (24 GB, FP8) | 54.6 s | 43.9 s |
+| DGX Spark (128 GB unified, NVFP4) | 141.4 s | 125.8 s |
+| Mac M4 Max (36 GB unified, INT6) | not reported | 925.2 s |
 
 For FastWan-QAD 1.3B, the team reports [1.8 s for a 5-second 480p video on one RTX 5090](https://haoailab.com/blogs/fastwan-qad/).
 
@@ -150,7 +151,7 @@ Fixes, model ports, performance work, tests, and docs are welcome.
 
 ## Community
 
-- [Slack](https://join.slack.com/t/fastvideo/shared_invite/zt-3f4lao1uq-u~Ipx6Lt4J27AlD2y~IdLQ) for questions and discussion
+- [Slack](https://join.slack.com/t/fastvideo/shared_invite/zt-4heayzk81-lOkgpvJRoceuZjNP7pXxJA) for questions and discussion
 - [WeChat group](https://github.com/hao-ai-lab/FastVideo/discussions/1097)
 - [Weekly community sync](https://github.com/hao-ai-lab/FastVideo/discussions/982), open to everyone
 - [GitHub Discussions](https://github.com/hao-ai-lab/FastVideo/discussions) for questions and ideas, and [issues](https://github.com/hao-ai-lab/FastVideo/issues) for bugs and feature requests
