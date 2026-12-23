@@ -5,8 +5,8 @@ description: Add or change a model's cookbook page, serving recipe or editable s
 
 # Add a Cookbook Recipe
 
-The model must already run in FastVideo. If it does not, use the `add-model`
-skill first. The field reference is the
+The model must already run in FastVideo. If it does not, stop: this skill does
+not cover ports. The field reference is the
 [recipe guide](../../../docs/contributing/cookbook_configuration.md).
 
 ## Pick what to add
