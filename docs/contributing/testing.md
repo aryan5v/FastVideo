@@ -31,7 +31,7 @@ failure before starting heavier dependent checks:
 4. Run full-quality renders or broad suites when required by the change, an
    explicit request, or CI policy, rather than on every edit.
 
-### No-GPU Check And Verify Skill
+### No-GPU Check
 
 `scripts/check.sh` is the one-command check for a change without a GPU. By
 default it runs pre-commit on files changed against `origin/main` (or `main`)
@@ -72,20 +72,31 @@ and `/test train-framework` for training, `/test api` for serving,
 `/test lora-inference` and `/test vmoba` for inference, and `/test performance`
 for benchmarks. A passing `scripts/check.sh` is not full validation.
 
-`.agents/skills/verify/SKILL.md` explains what evidence proves each kind of
-change (docs, config, pipeline, attention, training, kernel, serving, MLX) and
-what still needs a GPU run. Run `.agents/scripts/sync-skills.sh` once to expose
-it to Claude Code under `.claude/skills/`.
+What proves each kind of change:
+
+| Change | CPU evidence from `scripts/check.sh` | Still needs a GPU run |
+|---|---|---|
+| Docs | pre-commit (pymarkdown, codespell) | Nothing for text; `/test pre-commit` on the PR. |
+| Config/API | `api`, `contract`, `pipelines` | `/test unit`; component lanes if behavior changes. |
+| Pipeline/models | `pipelines`, `stages`, `api` | `/test golden-gate`, `/test ssim`, `/test encoder`, `/test vae`, `/test transformer`. |
+| Attention/layers | `attention`, `platforms`, `api`, `layers`, `ops` | `/test kernel`, `/test unit`, `/test full`. |
+| Training | `train` and selected `training` tests | `/test train-framework`, `/test training`, `/test lora-training`, `/test distillation`, `/test self-forcing`, `/test vsa`. |
+| Kernel | Shell syntax only; no CPU tests | `/test kernel`. |
+| Serving | `entrypoints`, `api`, `contract` | `/test api`, `/test lora-inference`, `/test vmoba`. |
+| MLX | MLX tests on Apple Silicon with `mlx` installed | macOS MLX workflow; no `/test` lane. |
 
 If the checkout directory is named `fastvideo` or `FastVideo` on macOS, running
 pytest directly can import the repository-root ComfyUI `__init__.py` instead of
 the package. `scripts/check.sh` avoids this by running pytest from a temporary
-directory with a `fastvideo` symlink.
+directory with a `fastvideo` symlink. The pre-commit mypy hook can also fail
+when the checkout directory name is not a valid Python package name (for
+example `fv-check`); clone into a name like `FastVideo` or `fv` instead.
 
 A Stop hook that runs `scripts/check.sh` is not checked in: on code changes it
 can take one to two minutes, and on a fresh clone without a Python environment
-it fails with a setup error, which would block every stop. The verify skill
-shows how to opt in locally in `.claude/settings.local.json`.
+it fails with a setup error, which would block every stop. To opt in locally,
+add a `Stop` hook to `.claude/settings.local.json` that runs
+`scripts/check.sh` and exits 2 on failure.
 
 A golden must cover the component being changed. Wan has four small gates:
 

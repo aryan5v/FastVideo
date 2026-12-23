@@ -179,7 +179,7 @@ select_for_path() {
       add_target api; add_target contract ;;
     fastvideo-kernel/*)
       add_target note_kernel ;;
-    scripts/*.sh|.claude/hooks/*.sh|.agents/skills/verify/scripts/*.sh)
+    scripts/*.sh|.claude/hooks/*.sh)
       add_target shell ;;
     scripts/*)
       ;;
@@ -301,7 +301,7 @@ SHELL_FILES=()
 if [ "$MODE" = full ]; then
   while IFS= read -r line; do
     [ -n "$line" ] && SHELL_FILES+=("$line")
-  done < <(find "$ROOT/scripts" "$ROOT/.agents/skills/verify" -name '*.sh' -type f 2>/dev/null | sort)
+  done < <(find "$ROOT/scripts" "$ROOT/.claude/hooks" -name '*.sh' -type f 2>/dev/null | sort)
 else
   for p in "${CHANGED[@]+"${CHANGED[@]}"}"; do
     case "$p" in
@@ -463,7 +463,7 @@ echo "      /test api           OpenAI-compatible server lane (GPU)"
 echo "      /test performance   performance benchmarks (GPU)"
 echo "      /test full          full suite; /test fastcheck runs the six fast lanes"
 echo "  - MLX tests run only on Apple Silicon with mlx installed; /test has no MLX lane."
-echo "  - See docs/contributing/testing.md and .agents/skills/verify/SKILL.md for the evidence each change needs."
+echo "  - See docs/contributing/testing.md for the evidence each change needs."
 
 if [ "$FAILED" -ne 0 ]; then
   exit 1
