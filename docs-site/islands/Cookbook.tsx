@@ -15,6 +15,7 @@ import {
   gpuCountFrom,
   readHardwareSelection,
   resolveHardware,
+  singleGpuDevice,
   useHardwareCatalog,
   writeHardwareSelection,
   type HardwareSelection,
@@ -982,10 +983,6 @@ export default function Cookbook({ modelId }: { modelId: string }) {
 }
 
 const GPU_COUNT_PATH = "generator.engine.num_gpus";
-function singleGpuDevice(record: { form_factor?: string; kind?: string }) {
-  return record.kind === "system" || record.form_factor === "soc" || record.form_factor === "laptop";
-}
-
 /** Returns new edits where every fixed parallel size that no longer divides `gpus` becomes automatic. */
 function fitParallelism(fields: Field[], edits: Record<string, Value>, gpus: number): Record<string, Value> {
   const stale = fields.filter((field) => {
