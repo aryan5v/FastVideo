@@ -124,7 +124,6 @@ test("an edited source recipe opens with the same variant, settings and output f
 }) => {
   await page.goto(pika);
   await chip(page, "Recipe variant", "Pika H3 Flex keyframes");
-  await chip(page, "Run mode", "CLI");
   await chip(page, "Resolution", "480p");
   await chip(page, "Aspect ratio", "9:16");
   await chip(page, "Duration", "10 s (243 frames)");
@@ -133,7 +132,6 @@ test("an edited source recipe opens with the same variant, settings and output f
     .poll(() => params(page))
     .toEqual({
       recipe: "pika-h3-flex-keyframes",
-      mode: "cli",
       resolution: "480p",
       aspect: "9:16",
       duration: "10",

@@ -13,6 +13,7 @@ import {
   gpuCountFrom,
   readHardwareSelection,
   resolveHardware,
+  singleGpuDevice,
   useHardwareCatalog,
   writeHardwareSelection,
   type HardwareSelection,
@@ -60,12 +61,24 @@ const labels: Record<string, string> = {
 
 type Edit = string | number | boolean;
 
+const ABOVE_ZERO = new Set([
+  "num_gpus",
+  "height",
+  "width",
+  "num_frames",
+  "num_inference_steps",
+  "fps",
+  "audio_end_in_s",
+  "port",
+]);
+
 function badNumber(field: Control, value: Edit) {
   return (
     typeof field.value === "number" &&
     (!Number.isFinite(value) ||
       ((field.integer ?? Number.isInteger(field.value)) && !Number.isInteger(value)) ||
-      (field.name === "num_gpus" && Number(value) < 1))
+      (ABOVE_ZERO.has(field.name) && Number(value) <= 0) ||
+      (field.name === "port" && Number(value) > 65535))
   );
 }
 
@@ -79,23 +92,34 @@ function controlSetting(field: Control): Setting {
   };
 }
 
+/** A recipe that is a Python script runs one way; only a config file has distinct SDK and CLI launches. */
 function runModes(recipe: DirectoryModel["recipes"][number]) {
-  return ["sdk", "inference", ...(recipe.serving ? ["serving"] : [])];
+  const config = /\.ya?ml$/.test(recipe.source);
+  return ["sdk", ...(config ? ["inference"] : []), ...(recipe.serving ? ["serving"] : [])];
+}
+
+/** Parallel sizes pinned for the checked-in GPU count become automatic once they no longer divide it. */
+function fitParallelism(config: Record<string, unknown>) {
+  const { engine } = config.generator as { engine?: { num_gpus: number; parallelism?: Record<string, number> } };
+  for (const [name, size] of Object.entries(engine?.parallelism ?? {}))
+    if (name.endsWith("_size") && size > 0 && engine!.num_gpus % size !== 0) engine!.parallelism![name] = -1;
 }
 
 /** The page choices a link asks for. Its settings wait in `search` until the recipe's controls load. */
 function readPageLink(model: DirectoryModel) {
   const search = new URL(window.location.href).searchParams;
   const recipe = model.recipes.find((entry) => entry.id === search.get("recipe")) ?? model.recipes[0];
+  const modes = runModes(recipe);
+  // "cli" is always readable, so a script's older `mode=cli` link opens it without a warning.
   const page = readPage(
     search,
-    runModes(recipe),
+    [...modes, "inference"],
     model.recipes.map((entry) => entry.id),
   );
   return {
     search,
     recipe: recipe.id,
-    mode: page.mode ?? "sdk",
+    mode: page.mode && modes.includes(page.mode) ? page.mode : "sdk",
     tab: page.file ? "source" : "commands",
     ignored: page.ignored,
   };
@@ -290,6 +314,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
           .reduce<Record<string, unknown>>((item, name) => item[name] as Record<string, unknown>, root);
         parent[path.at(-1)!] = value;
       }
+      if (Object.keys(changes).some((key) => example.controls[Number(key)].name === "num_gpus")) fitParallelism(root);
       source = pythonYaml(root);
     } catch {
       failure = "The checked-in YAML could not be parsed, so runnable output is withheld.";
@@ -345,12 +370,24 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
     .join("\n");
   const mlx = recipe.gpu_types.includes("Apple Silicon");
   const hardwareRecord = resolveHardware(hardware, hardwareCatalog.records);
-  const gpuCount = config ? gpuCountFrom(config) : (recipe.hardware?.gpu_count ?? 1);
+  const gpuIndex = example?.controls.findIndex((field) => field.name === "num_gpus") ?? -1;
+  const chosenGpus = Number(edits[gpuIndex] ?? example?.controls[gpuIndex]?.value);
+  const gpuCount =
+    Number.isInteger(chosenGpus) && chosenGpus > 0
+      ? chosenGpus
+      : config
+        ? gpuCountFrom(config)
+        : (recipe.hardware?.gpu_count ?? 1);
   const chooseHardware = (selection: HardwareSelection) => {
     setHardware(selection);
     const url = new URL(window.location.href);
     writeHardwareSelection(url, selection);
     window.history.replaceState(null, "", url);
+    const record = resolveHardware(selection, hardwareCatalog.records);
+    if (record && gpuIndex >= 0 && singleGpuDevice(record) && gpuCount > 1) {
+      setEdits({ ...edits, [gpuIndex]: 1 });
+      setNotice(`Set to 1 GPU for ${record.name}. Raise GPU count if this machine has more.`);
+    }
   };
   const control = (field: Control, index: number) => {
     const value = Object.hasOwn(edits, index) ? edits[index] : field.value;
@@ -396,6 +433,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
           <Input
             id={`source-${index}`}
             type={typeof field.value === "number" ? "number" : "text"}
+            aria-invalid={badNumber(field, value)}
             value={typeof value === "number" && Number.isNaN(value) ? "" : String(value)}
             step={typeof field.value === "number" && (field.integer ?? Number.isInteger(field.value)) ? 1 : "any"}
             onChange={(event) =>
@@ -510,37 +548,43 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
             </p>
           )}
           <Tabs.Content value="commands" className="recipe-command-content">
-            <div className="recipe-code-heading">
-              <span>{mode === "serving" ? "Serve" : mode === "sdk" ? "Python SDK" : "Generate"}</span>
-            </div>
-            <pre tabIndex={0} aria-label={mode === "serving" ? "Server command" : "Inference command"}>
-              <code>{launch}</code>
-            </pre>
-            <p className="matrix-note">
-              Uses your settings; the copy action includes the source file and launch command. Run from an installed
-              FastVideo checkout.
-            </p>
-            {clientCommand && (
-              <details
-                className="recipe-request-code"
-                id="source-client-command"
-                open={showClient}
-                onToggle={(event) => setShowClient(event.currentTarget.open)}
-              >
-                <summary>Example request</summary>
-                <button type="button" onClick={() => copy(clientCommand, "Copied example request.")}>
-                  Copy request command
-                </button>
-                <pre tabIndex={0} aria-label="Client command">
-                  <code>{clientCommand}</code>
+            {!failure && (
+              <>
+                <div className="recipe-code-heading">
+                  <span>{mode === "serving" ? "Serve" : mode === "sdk" ? "Python SDK" : "Generate"}</span>
+                </div>
+                <pre tabIndex={0} aria-label={mode === "serving" ? "Server command" : "Inference command"}>
+                  <code>{launch}</code>
                 </pre>
-              </details>
+                <p className="matrix-note">
+                  Uses your settings; the copy action includes the source file and launch command. Run from an installed
+                  FastVideo checkout.
+                </p>
+                {clientCommand && (
+                  <details
+                    className="recipe-request-code"
+                    id="source-client-command"
+                    open={showClient}
+                    onToggle={(event) => setShowClient(event.currentTarget.open)}
+                  >
+                    <summary>Example request</summary>
+                    <button type="button" onClick={() => copy(clientCommand, "Copied example request.")}>
+                      Copy request command
+                    </button>
+                    <pre tabIndex={0} aria-label="Client command">
+                      <code>{clientCommand}</code>
+                    </pre>
+                  </details>
+                )}
+              </>
             )}
           </Tabs.Content>
           <Tabs.Content value="source" className="recipe-command-content">
-            <pre tabIndex={0} aria-label="Source example">
-              <code>{displayedSource || "Loading example…"}</code>
-            </pre>
+            {!failure && (
+              <pre tabIndex={0} aria-label="Source example">
+                <code>{displayedSource || "Loading example…"}</code>
+              </pre>
+            )}
           </Tabs.Content>
         </Tabs.Root>
         <p role="status" className="recipe-copy-status">
