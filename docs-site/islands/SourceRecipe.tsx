@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Tabs } from "radix-ui";
-import { parse, stringify } from "yaml";
+import { parse } from "yaml";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import ModelHeader from "@/components/cookbook/ModelHeader";
 import HardwarePicker from "@/components/cookbook/HardwarePicker";
 import RecipeFacts from "@/components/cookbook/RecipeFacts";
-import { configAndLaunch, fileAndLaunch, sdkCommand, pythonSource } from "@/lib/cookbook-commands";
+import { configAndLaunch, fileAndLaunch, sdkCommand, pythonSource, pythonYaml } from "@/lib/cookbook-commands";
 import { sitePath, type DirectoryModel } from "@/lib/cookbook-pages";
 import { api } from "@/lib/cookbook";
 import {
@@ -290,7 +290,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
           .reduce<Record<string, unknown>>((item, name) => item[name] as Record<string, unknown>, root);
         parent[path.at(-1)!] = value;
       }
-      source = stringify(root);
+      source = pythonYaml(root);
     } catch {
       failure = "The checked-in YAML could not be parsed, so runnable output is withheld.";
     }
@@ -318,7 +318,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
   // The SDK consumes only generator + request; serving and CLI keep server and every native field.
   const displayedSource =
     config && sdk
-      ? stringify({
+      ? pythonYaml({
           generator: config.generator as Record<string, unknown>,
           request: config.request ?? config.default_request,
         })

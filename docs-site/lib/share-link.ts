@@ -20,7 +20,7 @@ interface PageState {
 }
 
 /** Free text is private unless listed here, so a new prompt or path field never reaches a link by default. */
-const SHARED_TEXT = new Set(["host", "served_model_name"]);
+const SHARED_TEXT = new Set(["served_model_name"]);
 const PATH_PREFIX =
   /^(default_request\.(sampling\.)?|generator\.(engine\.|pipeline\.(experimental\.|components\.)?)?|server\.|streaming\.)/;
 const MODE_NAMES: Record<string, string> = { sdk: "sdk", inference: "cli", serving: "serving" };
@@ -133,6 +133,6 @@ export function ignoredNote(ignored: string[]) {
 
 export function copiedNote(omitted: string[]) {
   return omitted.length
-    ? `Link copied without ${list(omitted)}; links never carry prompts, local paths or keys.`
+    ? `Link copied without ${list(omitted)}; links never carry prompts, local paths, keys or host addresses.`
     : "Copied link.";
 }

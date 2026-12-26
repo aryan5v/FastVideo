@@ -285,7 +285,7 @@ test("a bad source link keeps the recipe values and says what was ignored", asyn
 const payload = "x'; touch pwned; echo '$(touch pwned2) `touch pwned3` \"&|<>";
 
 test("shell metacharacters from a catalog link stay quoted, as they do when typed", async ({ page, browser }) => {
-  const query = new URLSearchParams({ host: payload, served_model_name: payload, view: "file" });
+  const query = new URLSearchParams({ served_model_name: payload, view: "file" });
   await page.goto(route + "?" + query);
   await expect(note(page)).toHaveCount(0);
   const linkedYaml = await text(page, "Generated YAML");
@@ -295,7 +295,6 @@ test("shell metacharacters from a catalog link stay quoted, as they do when type
 
   const typed = await freshBrowser(browser, route);
   await advanced(typed);
-  await typed.getByLabel("Host", { exact: true }).fill(payload);
   await typed.getByLabel("Served model name", { exact: true }).fill(payload);
   await typed.locator(".recipe-request-code > summary").click();
   expect(await text(typed, "Client command")).toBe(linked);
@@ -305,7 +304,6 @@ test("shell metacharacters from a catalog link stay quoted, as they do when type
 
   const run = runShell(linked);
   expect(run.files).toEqual([]);
-  expect(run.args).toContain("http://" + payload + ":8000/v1/videos/sync");
   expect(JSON.parse(run.args[run.args.indexOf("--data") + 1]).model).toBe(payload);
 });
 
@@ -314,18 +312,56 @@ test("shell metacharacters from a source link stay quoted in the launch script a
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const query = new URLSearchParams({ mode: "serving", host: payload, served_model_name: payload });
+  const query = new URLSearchParams({ mode: "serving", served_model_name: payload });
   await page.goto(wan + "?" + query);
   await expect(note(page)).toHaveCount(0);
   await button(page, "Copy config + command").click();
   const launch = runShell(await page.evaluate(() => navigator.clipboard.readText()));
   expect(launch.files).toEqual(["config.yaml"]);
-  expect(launch.config.server.host).toBe(payload);
   expect(launch.config.server.served_model_name).toBe(payload);
   await button(page, "Show request").click();
   const request = runShell(await text(page, "Client command"));
   expect(request.files).toEqual([]);
   expect(request.args.join(" ")).toContain("touch pwned");
+});
+
+test("a link cannot set the host, and Copy link says it left the host out", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const host = page.getByLabel("Host", { exact: true });
+  for (const [url, recipeHost] of [
+    [route + "?host=attacker.example&port=9000", "0.0.0.0"],
+    [wan + "?mode=serving&host=attacker.example&port=9000", "0.0.0.0"],
+  ]) {
+    await page.goto(url);
+    await expect(note(page)).toContainText("ignored: Host.");
+    await expect.poll(() => params(page).host).toBeUndefined();
+    await advanced(page);
+    await expect(host).toHaveValue(recipeHost);
+    await button(page, "Show request").click();
+    await expect(page.getByLabel("Client command", { exact: true })).toContainText("127.0.0.1:9000");
+    await expect(page.getByLabel("Client command", { exact: true })).not.toContainText("attacker");
+
+    await host.fill("192.168.1.20");
+    await button(page, "Copy link").click();
+    await expect(page.getByText(/^Link copied without Host;.*host addresses\.$/)).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(page.url());
+    expect(copied).not.toContain("192.168");
+  }
+});
+
+const yaml11 = (document: string) => parse(document, { version: "1.1" });
+
+test("words that YAML 1.1 reads as other types stay strings in generated YAML", async ({ page }) => {
+  for (const word of ["yes", "no", "on", "off", "y", "1_000", "1:30", "2026-12-25"]) {
+    await page.goto(wan + "?mode=serving&view=file&served_model_name=" + encodeURIComponent(word));
+    const source = page.getByLabel("Source example", { exact: true });
+    await expect(source).toContainText("served_model_name");
+    expect(yaml11(await source.innerText()).server.served_model_name).toBe(word);
+  }
+  await page.goto("/FastVideo/cookbook/minimax-h3/fasth3-trim?mode=cli&view=file");
+  await page.getByLabel("Prompt", { exact: true }).fill("no");
+  expect(yaml11(await text(page, "Generated YAML")).request.prompt).toBe("no");
 });
 
 test("typing keeps one history entry, and back and forward restore each entry's settings", async ({ page }) => {
