@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Tabs } from "radix-ui";
-import { parse, stringify } from "yaml";
+import { parse } from "yaml";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import ModelHeader from "@/components/cookbook/ModelHeader";
 import HardwarePicker from "@/components/cookbook/HardwarePicker";
 import RecipeFacts from "@/components/cookbook/RecipeFacts";
-import { configAndLaunch, fileAndLaunch, sdkCommand, pythonSource } from "@/lib/cookbook-commands";
+import { configAndLaunch, fileAndLaunch, sdkCommand, pythonSource, pythonYaml } from "@/lib/cookbook-commands";
 import { sitePath, type DirectoryModel } from "@/lib/cookbook-pages";
 import { api } from "@/lib/cookbook";
 import {
@@ -17,6 +17,16 @@ import {
   writeHardwareSelection,
   type HardwareSelection,
 } from "@/lib/hardware";
+import {
+  copiedNote,
+  encode,
+  ignoredNote,
+  readPage,
+  readSettings,
+  replaceUrl,
+  writeLink,
+  type Setting,
+} from "@/lib/share-link";
 
 interface Control {
   name: string;
@@ -48,17 +58,65 @@ const labels: Record<string, string> = {
   served_model_name: "Served model name",
 };
 
+type Edit = string | number | boolean;
+
+function badNumber(field: Control, value: Edit) {
+  return (
+    typeof field.value === "number" &&
+    (!Number.isFinite(value) ||
+      ((field.integer ?? Number.isInteger(field.value)) && !Number.isInteger(value)) ||
+      (field.name === "num_gpus" && Number(value) < 1))
+  );
+}
+
+function controlSetting(field: Control): Setting {
+  return {
+    name: field.name,
+    label: field.label,
+    type: typeof field.value === "number" ? "number" : typeof field.value === "boolean" ? "boolean" : "string",
+    baseline: field.value,
+    choices: field.choices?.map((option) => (typeof option === "object" ? option.value : option)),
+  };
+}
+
+function runModes(recipe: DirectoryModel["recipes"][number]) {
+  return ["sdk", "inference", ...(recipe.serving ? ["serving"] : [])];
+}
+
+/** The page choices a link asks for. Its settings wait in `search` until the recipe's controls load. */
+function readPageLink(model: DirectoryModel) {
+  const search = new URL(window.location.href).searchParams;
+  const recipe = model.recipes.find((entry) => entry.id === search.get("recipe")) ?? model.recipes[0];
+  const page = readPage(
+    search,
+    runModes(recipe),
+    model.recipes.map((entry) => entry.id),
+  );
+  return {
+    search,
+    recipe: recipe.id,
+    mode: page.mode ?? "sdk",
+    tab: page.file ? "source" : "commands",
+    ignored: page.ignored,
+  };
+}
+
 /** Every source page uses the model editor; settings modify the maintained example itself. */
 export default function SourceRecipe({ model }: { model: DirectoryModel }) {
-  const [selected, setSelected] = useState(model.recipes[0].id);
-  const [mode, setMode] = useState("sdk");
+  const [link] = useState(() => readPageLink(model));
+  const [pagePath] = useState(() => window.location.pathname);
+  const [pending, setPending] = useState<typeof link | undefined>(link);
+  const [linkNote, setLinkNote] = useState("");
+  const [advanced, setAdvanced] = useState(false);
+  const [selected, setSelected] = useState(link.recipe);
+  const [mode, setMode] = useState(link.mode);
   const [loaded, setLoaded] = useState<{ url: string; example: Example }>();
   const [notice, setNotice] = useState("");
   const [showEnv, setShowEnv] = useState(false);
   const [showClient, setShowClient] = useState(false);
-  const [outputTab, setOutputTab] = useState("commands");
+  const [outputTab, setOutputTab] = useState(link.tab);
   const [error, setError] = useState("");
-  const [edits, setEdits] = useState<Record<number, string | number | boolean>>({});
+  const [edits, setEdits] = useState<Record<number, Edit>>({});
   const [hardware, setHardware] = useState<HardwareSelection>(() =>
     readHardwareSelection(new URL(window.location.href).searchParams),
   );
@@ -123,51 +181,121 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
       });
     return () => controller.abort();
   }, [sourceUrl, yamlSource, recipe]);
+  function dropLink() {
+    setPending(undefined);
+    setLinkNote("");
+  }
   function selectMode(next: string) {
     const reset = (next === "serving") !== (mode === "serving");
     setMode(next);
-    if (reset) setEdits({});
+    if (reset) {
+      setEdits({});
+      dropLink();
+    }
     setNotice(reset ? "Serving uses a different native example, so generation edits were reset." : "");
   }
-  async function copy(value: string, message = "Copied to clipboard.") {
+  async function copy(
+    value: string,
+    message = "Copied to clipboard.",
+    failed = "Copy failed. Select and copy the text below.",
+  ) {
     try {
       await navigator.clipboard.writeText(value);
       setNotice(message);
     } catch {
-      setNotice("Copy failed. Select and copy the text below.");
+      setNotice(failed);
     }
   }
+  function shareLink() {
+    const url = new URL(window.location.href);
+    const values = new Map<string, Edit>();
+    for (const [key, value] of Object.entries(edits)) {
+      const field = example?.controls[Number(key)];
+      if (field && !badNumber(field, value)) values.set(field.name, value);
+    }
+    const omitted = writeLink(
+      url,
+      {
+        recipe: selected === model.recipes[0].id ? undefined : selected,
+        mode: mode === "sdk" ? undefined : mode,
+        file: outputTab === "source",
+      },
+      example?.controls.map(controlSetting) ?? [],
+      values,
+    );
+    return { url, omitted };
+  }
+  function copyLink() {
+    const { url, omitted } = shareLink();
+    replaceUrl(url);
+    copy(url.href, copiedNote(omitted), "Copy failed. Copy the address from your browser instead.");
+  }
+  useEffect(() => {
+    if (!pending || !example) return;
+    const { values, ignored } = readSettings(pending.search, example.controls.map(controlSetting));
+    const linked: Record<number, Edit> = {};
+    example.controls.forEach((field, index) => {
+      const value = values.get(field.name) as Edit | undefined;
+      if (value === undefined) return;
+      if (badNumber(field, value)) ignored.push(field.label);
+      else linked[index] = value;
+    });
+    setEdits((current) => ({
+      ...Object.fromEntries(
+        Object.entries(current).filter(
+          ([key, value]) => encode(controlSetting(example.controls[Number(key)]), value) === undefined,
+        ),
+      ),
+      ...linked,
+    }));
+    if (Object.keys(linked).some((key) => example.controls[Number(key)].path?.[0] === "server")) setAdvanced(true);
+    setLinkNote(ignoredNote([...pending.ignored, ...ignored]));
+    setPending(undefined);
+  }, [pending, example]);
+  useEffect(() => {
+    if (!pending) replaceUrl(shareLink().url);
+  }, [pending, edits, selected, mode, outputTab]);
+  useEffect(() => {
+    const restore = () => {
+      if (window.location.pathname !== pagePath) return;
+      const next = readPageLink(model);
+      if (next.recipe !== selected || (next.mode === "serving") !== (mode === "serving")) setEdits({});
+      setSelected(next.recipe);
+      setMode(next.mode);
+      setOutputTab(next.tab);
+      setHardware(readHardwareSelection(new URL(window.location.href).searchParams));
+      setPending(next);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [model, selected, mode]);
+  const changes = Object.fromEntries(
+    Object.entries(edits).filter(([key, value]) => value !== example?.controls[Number(key)].value),
+  );
   let source = example?.source ?? "";
   let failure = "";
   for (const [key, value] of Object.entries(edits)) {
     const field = example?.controls[Number(key)];
-    if (
-      field &&
-      typeof field.value === "number" &&
-      (!Number.isFinite(value) ||
-        ((field.integer ?? Number.isInteger(field.value)) && !Number.isInteger(value)) ||
-        (field.name === "num_gpus" && Number(value) < 1))
-    )
-      failure = "Enter valid numeric settings before copying the example.";
+    if (field && badNumber(field, value)) failure = "Enter valid numeric settings before copying the example.";
   }
   let config: Record<string, unknown> | undefined;
   if (example && yamlSource) {
     try {
       const root = parse(source) as Record<string, unknown>;
       config = root;
-      for (const [key, value] of Object.entries(edits)) {
+      for (const [key, value] of Object.entries(changes)) {
         const path = example.controls[Number(key)].path!;
         const parent = path
           .slice(0, -1)
           .reduce<Record<string, unknown>>((item, name) => item[name] as Record<string, unknown>, root);
         parent[path.at(-1)!] = value;
       }
-      source = stringify(root);
+      source = pythonYaml(root);
     } catch {
       failure = "The checked-in YAML could not be parsed, so runnable output is withheld.";
     }
   } else if (example) {
-    source = pythonSource(source, example.controls, edits);
+    source = pythonSource(source, example.controls, changes);
   }
   const baselineCommand =
     mode === "serving" && recipe.serving
@@ -177,7 +305,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
   const command = yamlSource
     ? baselineCommand.replace(/--config\s+\S+/, "--config config.yaml")
     : baselineCommand.replaceAll(recipe.source, localFile) +
-      Object.entries(edits)
+      Object.entries(changes)
         .filter(([key]) => example?.controls[Number(key)].flag)
         .map(([key, value]) => {
           const field = example!.controls[Number(key)];
@@ -190,7 +318,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
   // The SDK consumes only generator + request; serving and CLI keep server and every native field.
   const displayedSource =
     config && sdk
-      ? stringify({
+      ? pythonYaml({
           generator: config.generator as Record<string, unknown>,
           request: config.request ?? config.default_request,
         })
@@ -316,12 +444,17 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
         }
       />
       <div className="recipe-run-modes option-chips" role="group" aria-label="Run mode">
-        {["sdk", "inference", ...(recipe.serving ? ["serving"] : [])].map((entry) => (
+        {runModes(recipe).map((entry) => (
           <button type="button" key={entry} aria-pressed={mode === entry} onClick={() => selectMode(entry)}>
             {entry === "sdk" ? "Python SDK" : entry === "inference" ? "CLI" : "Serving"}
           </button>
         ))}
       </div>
+      {linkNote && (
+        <p className="recipe-mode-note recipe-link-note" role="status">
+          {linkNote}
+        </p>
+      )}
       <section className="recipe-command-box" aria-label="Source recipe">
         <Tabs.Root value={outputTab} onValueChange={setOutputTab}>
           <div className="recipe-command-toolbar">
@@ -337,6 +470,9 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
                 }
               >
                 {yamlSource ? "Copy config + command" : "Copy example + command"}
+              </button>
+              <button type="button" disabled={!ready} onClick={copyLink}>
+                Copy link
               </button>
               {mode === "serving" && (
                 <button
@@ -452,6 +588,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
                     setSelected(target.id);
                     setMode("sdk");
                     setEdits({});
+                    dropLink();
                     setNotice(`Switched to the ${platform} recipe; generation edits were reset.`);
                   }}
                 >
@@ -505,6 +642,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
                       setSelected(entry.id);
                       setMode("sdk");
                       setEdits({});
+                      dropLink();
                     }}
                   >
                     {entry.label}
@@ -529,7 +667,11 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
           </div>
         </div>
         {example?.controls.some((field) => field.path?.[0] === "server") && (
-          <details className="matrix-advanced">
+          <details
+            className="matrix-advanced"
+            open={advanced}
+            onToggle={(event) => setAdvanced(event.currentTarget.open)}
+          >
             <summary>
               Advanced <span>Server settings</span>
             </summary>
@@ -552,6 +694,7 @@ export default function SourceRecipe({ model }: { model: DirectoryModel }) {
           variant="ghost"
           onClick={() => {
             setEdits({});
+            dropLink();
             setNotice("Restored the baseline example.");
           }}
         >
